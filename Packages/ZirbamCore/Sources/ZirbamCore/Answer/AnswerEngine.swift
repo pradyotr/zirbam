@@ -119,6 +119,20 @@ public struct AnswerEngine: Sendable {
         }
     }
 
+    /// The no-API path (answering in a chat app): search with the question's own keywords and pick
+    /// passages. Returns the terms used and the passages to put in the prompt (empty if nothing matched).
+    public func retrieveWithoutModel(question: String,
+                                     search: @Sendable ([String], Int) async throws -> [SearchHit]) async throws -> (terms: [String], hits: [SearchHit]) {
+        let terms = QueryExpander().terms(fromReply: nil, question: question)
+        guard !terms.isEmpty else { return (terms, []) }
+        return (terms, select(try await search(terms, searchLimit)))
+    }
+
+    /// Turns an answer pasted back from a chat app into a grounded answer, checking every quote.
+    public static func parsePastedAnswer(_ text: String, hits: [SearchHit]) -> GroundedAnswer {
+        InlineCitationParser.parse(text.trimmingCharacters(in: .whitespacesAndNewlines), hits: hits)
+    }
+
     /// Errors that would also break the answer call: stop instead of answering from keywords alone.
     static func isFatal(_ error: LLMError) -> Bool {
         switch error {

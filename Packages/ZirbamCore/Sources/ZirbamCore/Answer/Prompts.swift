@@ -58,4 +58,26 @@ public enum Prompts {
     public static func question(_ question: String) -> String {
         "Question: \(question)"
     }
+
+    /// Documents as numbered passages. `[P1]` is `documents[0]`.
+    public static func inlinePassages(_ documents: [LLMDocument]) -> String {
+        let passages = documents.enumerated().map { index, document in
+            var header = "[P\(index + 1)] \(document.title)"
+            if let context = document.context { header += " (\(context))" }
+            return header + "\n" + document.text
+        }
+        return "<passages>\n" + passages.joined(separator: "\n\n") + "\n</passages>"
+    }
+
+    /// One self-contained prompt to paste into a chat app (e.g. the Claude app on the user's own plan).
+    /// The reply uses the `[[P3: "quote"]]` format, so pasting it back lets Zirbam verify every quote.
+    public static func chatAppPrompt(question: String, documents: [LLMDocument]) -> String {
+        groundedAnswerInline + """
+
+        9. Do not search the web or use other conversations or memory: only the passages below.
+        10. Reply with the answer only (no preamble), keeping every [[P…: "…"]] marker exactly as specified.
+
+
+        """ + inlinePassages(documents) + "\n\nQuestion: " + question
+    }
 }

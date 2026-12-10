@@ -274,3 +274,31 @@ final class AnswerEngineTests: XCTestCase {
         XCTAssertEqual(http.body(1)["instructions"] as? String, Prompts.groundedAnswerInline)
     }
 }
+
+final class ChatAppModeTests: XCTestCase {
+    func testPromptContainsRulesPassagesAndQuestion() {
+        let prompt = Prompts.chatAppPrompt(question: "Why Herath?", documents: [AnswerEngine.document(herath)])
+        XCTAssertTrue(prompt.hasPrefix(Prompts.groundedAnswerInline))
+        XCTAssertTrue(prompt.contains("Do not search the web"))
+        XCTAssertTrue(prompt.contains("[P1] Festival notes, p. 4 (Section: Book I)\nHerath is the name"))
+        XCTAssertTrue(prompt.hasSuffix("Question: Why Herath?"))
+    }
+
+    func testRetrieveWithoutModelUsesKeywords() async throws {
+        let result = try await AnswerEngine().retrieveWithoutModel(question: "Why is it called Herath?") { terms, _ in
+            terms == ["Herath"] ? [herath] : []
+        }
+        XCTAssertEqual(result.terms, ["Herath"])
+        XCTAssertEqual(result.hits, [herath])
+        let none = try await AnswerEngine().retrieveWithoutModel(question: "why is it?") { _, _ in [herath] }
+        XCTAssertEqual(none.hits, [])
+    }
+
+    func testParsePastedAnswerWithSmartQuotesAndMarkdown() {
+        // Copying from a chat app can turn straight quotes curly and keep markdown.
+        let pasted = "\n**Herath** is the night of Shiva. [[P1: “the name used for the night of Shiva”]]\n"
+        let answer = AnswerEngine.parsePastedAnswer(pasted, hits: [herath])
+        XCTAssertEqual(answer.citations.map(\.verified), [true])
+        XCTAssertEqual(answer.segments.first?.text, "**Herath** is the night of Shiva. ")
+    }
+}

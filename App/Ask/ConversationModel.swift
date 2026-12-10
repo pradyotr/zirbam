@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import ZirbamCore
 
 /// One question and its answer.
@@ -7,6 +8,8 @@ struct Turn: Identifiable, Equatable {
         case expanding
         case searching([String])
         case answering(passageCount: Int)
+        /// Chat-app mode: the prompt is on the clipboard; waiting for the user to paste Claude's reply.
+        case awaitingPaste
         case done
         case failed(String)
         case stopped
@@ -23,6 +26,10 @@ struct Turn: Identifiable, Equatable {
     var passages: [SearchHit] = []
     var answer = GroundedAnswer()
     var outcome: AnswerOutcome?
+    /// Answered in a chat app (e.g. the Claude app on the user's plan) by copy and paste.
+    var viaChatApp = false
+    /// The prompt copied for the chat app.
+    var chatPrompt: String?
 
     var isRunning: Bool {
         switch stage {
@@ -45,8 +52,77 @@ struct Turn: Identifiable, Equatable {
 final class ConversationModel: ObservableObject {
     @Published private(set) var turns: [Turn] = []
     /// Provider for the next question; nil means the default from settings.
-    @Published var chosenProvider: ProviderKind?
+    @Published var chosenProvider: ProviderKind? = nil {
+        didSet { if chosenProvider != nil { useChatApp = false } }
+    }
+    /// Answer through the Claude app by copy and paste (no API key needed).
+    @Published var useChatApp: Bool = UserDefaults.standard.bool(forKey: "useChatApp") {
+        didSet { UserDefaults.standard.set(useChatApp, forKey: "useChatApp") }
+    }
     private var task: Task<Void, Never>?
+
+    /// True if the next question goes through the Claude app: chosen, or no API key is connected.
+    func usesChatApp(settings: ProviderSettings) -> Bool {
+        useChatApp || settings.connected.isEmpty
+    }
+
+    // MARK: Chat-app mode
+
+    /// Searches the library with the question's own words, builds a self-contained prompt and copies it.
+    func askInChatApp(_ rawQuestion: String, library: Library, service: LibraryService) {
+        let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, !isRunning else { return }
+        var turn = Turn(question: question, libraryID: library.id, libraryName: library.name,
+                        provider: .anthropic, model: "Claude app")
+        turn.viaChatApp = true
+        turn.stage = .searching(QueryExpander.keywords(in: question))
+        turns.append(turn)
+        let turnID = turn.id
+        let libraryID = library.id
+
+        task = Task {
+            do {
+                let engine = AnswerEngine()
+                let result = try await engine.retrieveWithoutModel(question: question) { terms, limit in
+                    try await service.search(terms: terms, in: libraryID, limit: limit)
+                }
+                guard !result.hits.isEmpty else {
+                    update(turnID) { turn in
+                        turn.terms = result.terms
+                        turn.outcome = AnswerOutcome(stop: .finished, noPassagesFound: true)
+                        turn.stage = .done
+                    }
+                    return
+                }
+                let prompt = Prompts.chatAppPrompt(question: question, documents: result.hits.map(AnswerEngine.document))
+                UIPasteboard.general.string = prompt
+                update(turnID) { turn in
+                    turn.terms = result.terms
+                    turn.passages = result.hits
+                    turn.chatPrompt = prompt
+                    turn.stage = .awaitingPaste
+                }
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                update(turnID) { $0.stage = .failed(message) }
+            }
+        }
+    }
+
+    func copyPrompt(of turn: Turn) {
+        if let prompt = turn.chatPrompt { UIPasteboard.general.string = prompt }
+    }
+
+    /// Reads the reply pasted back from the chat app and verifies its quotes.
+    func submitPastedAnswer(_ text: String, to turnID: UUID) {
+        update(turnID) { turn in
+            turn.answer = AnswerEngine.parsePastedAnswer(text, hits: turn.passages)
+            turn.outcome = AnswerOutcome(stop: .finished)
+            turn.stage = .done
+        }
+    }
+
+    // MARK: API mode
 
     var isRunning: Bool { turns.last?.isRunning ?? false }
 
@@ -99,7 +175,11 @@ final class ConversationModel: ObservableObject {
 
     func retry(_ turn: Turn, library: Library, service: LibraryService, settings: ProviderSettings) {
         turns.removeAll { $0.id == turn.id }
-        ask(turn.question, library: library, service: service, settings: settings)
+        if turn.viaChatApp {
+            askInChatApp(turn.question, library: library, service: service)
+        } else {
+            ask(turn.question, library: library, service: service, settings: settings)
+        }
     }
 
     func clear() {

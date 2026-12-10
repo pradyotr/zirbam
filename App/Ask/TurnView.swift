@@ -6,6 +6,8 @@ struct TurnView: View {
     let turn: Turn
     let onCitation: (AnswerCitation) -> Void
     let onRetry: () -> Void
+    @EnvironmentObject private var conversation: ConversationModel
+    @Environment(\.openURL) private var openURL
     @State private var showingPassages = false
 
     private var numbers: [Int64: Int] { turn.citationNumbers }
@@ -112,6 +114,8 @@ struct TurnView: View {
             if turn.answer.segments.isEmpty {
                 progress("\(turn.provider.displayName) is reading \(count) passages…")
             }
+        case .awaitingPaste:
+            chatAppSteps
         case .done:
             if let outcome = turn.outcome { outcomeView(outcome) }
         case .failed(let message):
@@ -127,6 +131,34 @@ struct TurnView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    /// The three copy-and-paste steps for answering in the Claude app.
+    private var chatAppSteps: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Prompt copied with \(turn.passages.count) passages from “\(turn.libraryName)”.", systemImage: "doc.on.clipboard")
+                .font(.callout.weight(.semibold))
+            Text("1. Open Claude, paste the prompt and send it.\n2. When Claude has answered, copy its whole reply (the copy button under the reply).\n3. Come back and tap Paste answer.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Button {
+                    openURL(URL(string: "https://claude.ai/new")!)
+                } label: {
+                    Label("Open Claude", systemImage: "arrow.up.forward.app")
+                }
+                .buttonStyle(.borderedProminent)
+                PasteButton(payloadType: String.self) { strings in
+                    let text = strings.joined(separator: "\n")
+                    Task { @MainActor in conversation.submitPastedAnswer(text, to: turn.id) }
+                }
+                .labelStyle(.titleAndIcon)
+            }
+            Button("Copy prompt again") { conversation.copyPrompt(of: turn) }
+                .font(.footnote)
+        }
+        .padding(12)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func progress(_ text: String) -> some View {
@@ -160,6 +192,23 @@ struct TurnView: View {
             case .finished:
                 EmptyView()
             }
+            if turn.viaChatApp && !outcome.noPassagesFound {
+                if turn.answer.citations.isEmpty {
+                    Label("No [[P…]] citations were found in the pasted text. Was it Claude's whole reply to the Zirbam prompt?",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                HStack(spacing: 12) {
+                    PasteButton(payloadType: String.self) { strings in
+                        let text = strings.joined(separator: "\n")
+                        Task { @MainActor in conversation.submitPastedAnswer(text, to: turn.id) }
+                    }
+                    .labelStyle(.titleOnly)
+                    .controlSize(.small)
+                    Button("Copy prompt again") { conversation.copyPrompt(of: turn) }
+                        .font(.caption)
+                }
+            }
             if !outcome.noPassagesFound {
                 let unverified = turn.answer.citations.filter { !$0.verified }.count
                 if unverified > 0 {
@@ -179,6 +228,7 @@ struct TurnView: View {
     }
 
     private func usageText(_ outcome: AnswerOutcome) -> String {
+        if turn.viaChatApp { return "Answered in the Claude app · quotes checked by Zirbam" }
         let input = outcome.answerUsage.inputTokens + outcome.helperUsage.inputTokens
         let output = outcome.answerUsage.outputTokens + outcome.helperUsage.outputTokens
         return "\(turn.model) · \(input) tokens in, \(output) out"

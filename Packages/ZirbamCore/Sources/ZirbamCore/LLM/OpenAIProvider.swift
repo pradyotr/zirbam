@@ -33,7 +33,7 @@ public struct OpenAIProvider: LLMProvider {
         var input: [[String: Any]] = llm.messages.map { ["role": $0.role.rawValue, "content": $0.text] }
         // No native citations: documents become numbered passages ([P1], [P2], …) before the question.
         if !llm.documents.isEmpty, let last = llm.messages.indices.last, llm.messages[last].role == .user {
-            input[last] = ["role": "user", "content": Self.inline(llm.documents) + "\n\n" + llm.messages[last].text]
+            input[last] = ["role": "user", "content": Prompts.inlinePassages(llm.documents) + "\n\n" + llm.messages[last].text]
         }
         var body: [String: Any] = [
             "model": llm.model,
@@ -45,16 +45,6 @@ public struct OpenAIProvider: LLMProvider {
         if let system = llm.system { body["instructions"] = system }
         if let effort = llm.effort, Self.isReasoningModel(llm.model) { body["reasoning"] = ["effort": effort] }
         return try makeRequest(path: "responses", method: "POST", body: body)
-    }
-
-    /// Documents as numbered passages. `[P1]` is `documents[0]`.
-    static func inline(_ documents: [LLMDocument]) -> String {
-        let passages = documents.enumerated().map { index, document in
-            var header = "[P\(index + 1)] \(document.title)"
-            if let context = document.context { header += " (\(context))" }
-            return header + "\n" + document.text
-        }
-        return "<passages>\n" + passages.joined(separator: "\n\n") + "\n</passages>"
     }
 
     /// Reasoning-effort settings are only accepted by reasoning models (o-series and GPT-5 family).

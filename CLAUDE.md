@@ -84,6 +84,11 @@ App/                         SwiftUI app (iOS-only code: PDFKit, Vision, Keychai
 - PDF highlight: regex of the quote's words joined by `[\s\-\u00AD]+` searched in `PDFPage.string` of the cited pages; tries 14/8/5/3-word prefixes; falls back to just opening the page with a note.
 - Conversations are not persisted; "New chat" clears.
 
+## Claude app mode (no API key)
+
+- The user has Claude Pro, which has no API access and may not be used by third-party apps, so answers can go through the Claude app by copy and paste: `ConversationModel.askInChatApp` searches with the question's own keywords (`AnswerEngine.retrieveWithoutModel`, no query expansion), copies `Prompts.chatAppPrompt` (inline-marker rules + numbered passages + question) to the clipboard, the user opens https://claude.ai/new (universal link → Claude app), pastes, sends, copies the reply back, and `PasteButton` → `AnswerEngine.parsePastedAnswer` verifies every `[[P3: "…"]]` quote.
+- Used when chosen in the Ask provider menu or when no API key is connected (`usesChatApp`). Stage `.awaitingPaste` shows the three steps; a done chat-app turn can be re-pasted.
+
 ## Provider details
 
 - Anthropic: `anthropic-version: 2026-10-21` (no temperature/top_p/top_k: 400s on that version). Opus 5.5 / Sonnet 5.5 / Opus 5 / Fable 5.1–5.2 requests send `fallbacks: "default"` + beta `server-side-fallback-2026-07-01` (a safety decline retries on a fallback model in the same call). `stop_reason: "refusal"` → `StopReason.refusal`; show it, don't treat it as an error.

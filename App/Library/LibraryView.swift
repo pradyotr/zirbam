@@ -23,7 +23,7 @@ struct LibraryView: View {
                         Button {
                             showingSettings = true
                         } label: {
-                            Label("Connect Claude or ChatGPT to ask questions", systemImage: "key.fill")
+                            Label("Optional: connect an API key for one-tap answers", systemImage: "key.fill")
                         }
                     }
                 }

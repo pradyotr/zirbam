@@ -68,17 +68,30 @@ struct AskView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Ask your library")
                 .font(.title2.bold())
-            if settings.connected.isEmpty {
-                Text("Connect Claude or ChatGPT with an API key first.")
-                    .foregroundStyle(.secondary)
-                Button("Connect") { showingSettings = true }
-                    .buttonStyle(.borderedProminent)
-            } else if readySources == 0 {
+            if readySources == 0 {
                 Text("“\(library.currentLibrary?.name ?? "This library")” has no imported sources yet. Add PDFs in the Library tab.")
                     .foregroundStyle(.secondary)
             } else {
                 Text("Answers come only from the \(readySources) source\(readySources == 1 ? "" : "s") in “\(library.currentLibrary?.name ?? "")”, with the exact passages quoted. Tap a number to see the quote and open the page.")
                     .foregroundStyle(.secondary)
+            }
+            if conversation.usesChatApp(settings: settings) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Answering through the Claude app", systemImage: "arrow.left.arrow.right")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Zirbam searches your library and copies a prompt. Paste it in Claude, send, then copy Claude's whole reply and paste it back here. Zirbam checks every quote. Your Claude plan covers it; no API key needed.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("Tip: search uses the words in your question, so add other spellings, e.g. “Herath / Shivaratri”.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if settings.connected.isEmpty {
+                        Button("Or connect an API key for one-tap answers") { showingSettings = true }
+                            .font(.footnote)
+                    }
+                }
+                .padding(12)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
             }
         }
         .padding(.top, 40)
@@ -116,12 +129,21 @@ struct AskView: View {
 
     private var providerMenu: some View {
         Menu {
+            Button {
+                conversation.useChatApp = true
+            } label: {
+                if conversation.usesChatApp(settings: settings) {
+                    Label("Claude app (copy & paste, your plan)", systemImage: "checkmark")
+                } else {
+                    Text("Claude app (copy & paste, your plan)")
+                }
+            }
             ForEach(settings.connectedKinds) { kind in
                 Button {
                     conversation.chosenProvider = kind
                 } label: {
                     let model = settings.answerModel(for: kind) ?? "no model"
-                    if kind == currentKind {
+                    if kind == currentKind && !conversation.usesChatApp(settings: settings) {
                         Label("\(kind.displayName) · \(model)", systemImage: "checkmark")
                     } else {
                         Text("\(kind.displayName) · \(model)")
@@ -134,20 +156,26 @@ struct AskView: View {
                 Label("LLM connections…", systemImage: "gearshape")
             }
         } label: {
-            Label(currentKind?.displayName ?? "Connect", systemImage: "cpu")
+            Label(conversation.usesChatApp(settings: settings) ? "Claude app" : (currentKind?.displayName ?? "Connect"),
+                  systemImage: "cpu")
                 .labelStyle(.titleAndIcon)
                 .font(.subheadline)
         }
     }
 
     private var canSend: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && currentKind != nil
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (currentKind != nil || conversation.usesChatApp(settings: settings))
             && library.currentLibrary != nil && library.service != nil
     }
 
     private func send() {
         guard let current = library.currentLibrary, let service = library.service else { return }
-        conversation.ask(draft, library: current, service: service, settings: settings)
+        if conversation.usesChatApp(settings: settings) {
+            conversation.askInChatApp(draft, library: current, service: service)
+        } else {
+            conversation.ask(draft, library: current, service: service, settings: settings)
+        }
         draft = ""
         inputFocused = false
     }
