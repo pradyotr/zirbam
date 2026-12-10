@@ -10,7 +10,17 @@ let package = Package(
         .library(name: "ZirbamCore", targets: ["ZirbamCore"]),
     ],
     targets: [
-        .target(name: "ZirbamCore"),
+        // Linux only: the system SQLite (needs libsqlite3-dev). Apple platforms import SQLite3 directly.
+        .systemLibrary(
+            name: "CSQLite",
+            providers: [.apt(["libsqlite3-dev"])]
+        ),
+        .target(
+            name: "ZirbamCore",
+            dependencies: [
+                .target(name: "CSQLite", condition: .when(platforms: [.linux])),
+            ]
+        ),
         .testTarget(name: "ZirbamCoreTests", dependencies: ["ZirbamCore"]),
     ]
 )

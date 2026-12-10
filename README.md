@@ -6,7 +6,7 @@ An iPhone app that answers questions **only from the sources you give it** — b
 - Bring your own API key for Claude or OpenAI.
 - Session-only sources: use a PDF for one chat without adding it to your library.
 
-Status: early development (step 0: project skeleton).
+Status: early development (step 1: on-device storage and search).
 
 ## Build
 
@@ -15,5 +15,5 @@ There is no local Xcode build. GitHub Actions builds an unsigned `Zirbam.ipa` (`
 Core logic tests (Linux/Docker):
 
 ```
-docker run --rm -v "$PWD/Packages/ZirbamCore:/pkg" -w /pkg swift:5.10 swift test --scratch-path /tmp/build
+docker run --rm -v "$PWD/Packages/ZirbamCore:/pkg" -w /pkg swift:5.10 bash -c "apt-get update -qq && apt-get install -y -qq libsqlite3-dev && swift test --scratch-path /tmp/build"
 ```

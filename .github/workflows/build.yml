@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Swift version
         run: swift --version
+      - name: Install SQLite headers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev
       - name: Test ZirbamCore
         run: swift test --package-path Packages/ZirbamCore
 

@@ -12,12 +12,12 @@ ZirbamCore is pure Foundation, so its tests run on Linux. The iOS app can only b
 From Git Bash:
 
 ```
-MSYS_NO_PATHCONV=1 docker run --rm -v "E:/personal/Zirbam/Packages/ZirbamCore:/pkg" -w /pkg swift:5.10 swift test --scratch-path /tmp/build
+MSYS_NO_PATHCONV=1 docker run --rm -v "E:/personal/Zirbam/Packages/ZirbamCore:/pkg" -w /pkg swift:5.10 bash -c "apt-get update -qq >/dev/null && apt-get install -y -qq libsqlite3-dev >/dev/null 2>&1; swift test --scratch-path /tmp/build"
 ```
 
 - `MSYS_NO_PATHCONV=1` stops Git Bash from rewriting `/pkg` into a Windows path.
 - `--scratch-path /tmp/build` keeps Linux build output out of the Windows folder.
-- If ZirbamCore needs SQLite on Linux, install it in the container first: `bash -c "apt-get update -qq && apt-get install -y -qq libsqlite3-dev >/dev/null && swift test --scratch-path /tmp/build"`. Keep the CI `test-core` job in sync.
+- The `swift:5.10` image has the SQLite library but not its headers, so the command installs `libsqlite3-dev` first. The CI `test-core` job does the same.
 
 ## Option B: CI
 

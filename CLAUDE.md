@@ -15,7 +15,7 @@ A personal iOS app: a "private brain" that answers questions **only from sources
 ## Build plan (steps from the plan agreed on 2026-12-10)
 
 0. Project skeleton + CI + AltStore install ← done
-1. Storage and search in ZirbamCore (SQLite FTS5; passages keep book/chapter/page/verse)
+1. Storage and search in ZirbamCore (SQLite FTS5; passages keep book/chapter/page/verse) ← done
 2. Importing digital PDFs (PDFKit, cleanup, splitting, indexing, progress)
 3. Providers and keys (Claude + OpenAI, streaming, Keychain, key screen)
 4. Answer pipeline (query expansion → search → grounded answer → quote verification)
@@ -28,7 +28,7 @@ A personal iOS app: a "private brain" that answers questions **only from sources
 
 - **No Mac.** Development happens on Windows. iOS code is compiled only on GitHub Actions `macos-latest`. No simulator, no debugger, no previews.
 - **Free Apple ID sideloading with AltStore Classic** (AltServer on Windows). Apps expire after 7 days; refresh in AltStore or install over the old app to keep data. 3 apps / 10 App IDs per week. Zirbam uses 1 App ID.
-- ZirbamCore tests run locally in Docker: `MSYS_NO_PATHCONV=1 docker run --rm -v "E:/personal/Zirbam/Packages/ZirbamCore:/pkg" -w /pkg swift:5.10 swift test --scratch-path /tmp/build` (Git Bash needs `MSYS_NO_PATHCONV=1`).
+- ZirbamCore tests run locally in Docker (the image lacks SQLite headers, so install them first): `MSYS_NO_PATHCONV=1 docker run --rm -v "E:/personal/Zirbam/Packages/ZirbamCore:/pkg" -w /pkg swift:5.10 bash -c "apt-get update -qq >/dev/null && apt-get install -y -qq libsqlite3-dev >/dev/null 2>&1; swift test --scratch-path /tmp/build"` (Git Bash needs `MSYS_NO_PATHCONV=1`).
 
 ## Layout
 
@@ -38,13 +38,22 @@ scripts/build-ipa.sh         macOS-only: xcodegen → xcodebuild (unsigned) → 
 scripts/make-icon.py         Generates the placeholder app icon (Pillow)
 .github/workflows/build.yml  test-core (ubuntu, swift test) → build-ipa (macos) → artifact "Zirbam-ipa"
 Packages/ZirbamCore/         Pure Swift package + XCTest tests
+  Storage/                   SQLite wrapper, schema/migrations (PRAGMA user_version), LibraryStore (libraries, sources, passages, FTS5 search), models
+  Ingest/PassageSplitter     Page texts → passages (paragraph-based, sentence/danda cuts, never crosses chapters)
 App/                         SwiftUI app (iOS-only code: PDFKit, Vision, Keychain, UI)
 ```
+
+## Search details (don't regress)
+
+- FTS5 tokenizer is `unicode61 remove_diacritics 2 categories 'L* N* Co M*'`. The `M*` keeps Devanagari words whole (without it vowel signs split words into fragments that match unrelated words). Accents fold: "Śivarātri" = "sivaratri".
+- Different spellings ("Shivaratri" vs "Sivaratri", "Herath" vs "Hara-ratri") do NOT match each other; the LLM query-expansion step (step 4) supplies the variants as `terms`.
+- `FTSQuery.build` keeps only letters/digits/marks from each term and quotes it as a phrase, so terms can't inject FTS syntax. Single words of 4+ characters get a prefix `*`.
+- Schema changes: bump `Schema.currentVersion` and add a `vN` step once a build with real user data exists (v1 was edited in place before any release).
 
 ## Rules for working in this repo
 
 - **The repo is PUBLIC.** Never commit books, PDFs, scans, OCR output, extracted text from copyrighted books, or API keys. `.gitignore` blocks the common cases; check `git status` before committing anyway. Test fixtures must be public-domain text (e.g. Stein's 1900 Rajatarangini translation) or made-up text.
-- **ZirbamCore must stay pure Foundation** (+ SQLite once added). No SwiftUI, UIKit, PDFKit, Vision or Security imports. It must build on Linux. Use `NSRegularExpression`, not Swift `Regex` literals. On Linux, `URLSession` lives in `FoundationNetworking` (`#if canImport(FoundationNetworking)`).
+- **ZirbamCore must stay pure Foundation + SQLite.** SQLite comes from Apple's `SQLite3` module on iOS and from the Linux-only `CSQLite` system-library target (needs `libsqlite3-dev`) on Linux; `Storage/SQLite.swift` picks with `#if canImport(SQLite3)`. No SwiftUI, UIKit, PDFKit, Vision or Security imports. It must build on Linux. Use `NSRegularExpression`, not Swift `Regex` literals. On Linux, `URLSession` lives in `FoundationNetworking` (`#if canImport(FoundationNetworking)`).
 - Logic changes in ZirbamCore need tests. iOS code is only checked when CI compiles it: use conservative, well-known APIs.
 - **Don't reuse SwiftUI type names** for models (`Text`, `Label`, `Section`, `Document`, `Source` is fine but avoid `Transaction`, `Color`, etc.). This broke Hisaab's first CI build.
 - Swift language mode 5 (`SWIFT_VERSION 5.0`, tools 5.9). Deployment target iOS 17.
