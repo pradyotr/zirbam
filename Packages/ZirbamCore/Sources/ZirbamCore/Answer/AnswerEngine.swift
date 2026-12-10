@@ -155,7 +155,7 @@ public struct AnswerEngine: Sendable {
         return chosen
     }
 
-    static func document(_ hit: SearchHit) -> LLMDocument {
+    public static func document(_ hit: SearchHit) -> LLMDocument {
         LLMDocument(title: "\(hit.sourceTitle), \(hit.passage.pageLabel)", text: hit.passage.text,
                     context: hit.passage.chapter.map { "Section: \($0)" })
     }
