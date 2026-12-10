@@ -1,0 +1,48 @@
+# XcodeGen spec. CI runs `xcodegen generate` to create Zirbam.xcodeproj (which is not committed).
+# Docs: https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md
+name: Zirbam
+
+options:
+  bundleIdPrefix: com.pradyot
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    DEVELOPMENT_TEAM: ""
+
+packages:
+  ZirbamCore:
+    path: Packages/ZirbamCore
+
+targets:
+  Zirbam:
+    type: application
+    platform: iOS
+    sources:
+      - App
+    dependencies:
+      - package: ZirbamCore
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Zirbam
+        UILaunchScreen: {}
+        # Only Apple's built-in encryption (HTTPS, file protection) is used.
+        ITSAppUsesNonExemptEncryption: false
+        # Lets the Files app see the app's Documents folder (handy for checking imported books).
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pradyot.zirbam
+        # App/Assets.xcassets/AppIcon.appiconset holds one 1024x1024 PNG; Xcode generates the other sizes.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    scheme: {}

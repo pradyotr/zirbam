@@ -1,0 +1,26 @@
+# XcodeGen output (regenerated in CI from project.yml)
+*.xcodeproj/
+*.xcworkspace/
+# Build products
+build/
+DerivedData/
+Payload/
+*.ipa
+.build/
+.swiftpm/
+# Books and test sources: this repo is PUBLIC. Never commit PDFs, scans, OCR output or extracted text.
+*.pdf
+*.epub
+*.djvu
+books/
+testdata/private/
+# API keys and secrets
+.env
+.env.*
+*.key
+secrets*
+# OS
+.DS_Store
+Thumbs.db
+# Claude local settings
+.claude/settings.local.json
