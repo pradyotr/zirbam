@@ -16,10 +16,10 @@ A personal iOS app: a "private brain" that answers questions **only from sources
 
 0. Project skeleton + CI + AltStore install ← done
 1. Storage and search in ZirbamCore (SQLite FTS5; passages keep book/chapter/page/verse) ← done
-2. Importing digital PDFs (PDFKit, cleanup, splitting, indexing, progress)
-3. Providers and keys (Claude + OpenAI, streaming, Keychain, key screen)
-4. Answer pipeline (query expansion → search → grounded answer → quote verification)
-5. Chat screen (library + provider/model picker, citations open the PDF page highlighted)
+2. Importing digital PDFs (PDFKit, cleanup, splitting, indexing, progress) ← written; core tested, iOS compile pending CI
+3. Providers and keys (Claude + OpenAI, streaming, Keychain, key screen) ← written; core tested, iOS compile pending CI
+4. Answer pipeline (query expansion → search → grounded answer → quote verification) ← core written and tested; app UI is step 5
+5. Chat screen (library + provider/model picker, citations open the PDF page highlighted) ← written; iOS compile pending CI
 6. Session-only sources
 7. Scanned PDFs (Apple Vision OCR; LLM-vision OCR for Devanagari/Sharada pages)
 8. Testing with real books + tuning
@@ -39,7 +39,23 @@ scripts/make-icon.py         Generates the placeholder app icon (Pillow)
 .github/workflows/build.yml  test-core (ubuntu, swift test) → build-ipa (macos) → artifact "Zirbam-ipa"
 Packages/ZirbamCore/         Pure Swift package + XCTest tests
   Storage/                   SQLite wrapper, schema/migrations (PRAGMA user_version), LibraryStore (libraries, sources, passages, FTS5 search), models
+  Ingest/PageCleaner         Raw PDF page text → clean paragraphs (NFC, ligatures, running headers/footers and page numbers removed, hyphenation undone)
+  Ingest/ChapterDetector     Labels pages with "Book II" / "Taraṅga III" / "Adhyāya 4" style headings (splits a page at a mid-page heading)
   Ingest/PassageSplitter     Page texts → passages (paragraph-based, sentence/danda cuts, never crosses chapters)
+  Ingest/ImportPipeline      clean → chapters → split → store (replaces old passages, marks ready, notes pages without text)
+  LLM/                       Provider-neutral types (LLMRequest/LLMEvent/LLMError), HTTPClient protocol + SSEParser,
+                             AnthropicProvider (Messages API), OpenAIProvider (Responses API), ModelChoice (default models)
+  Answer/                    Prompts (all prompt text), QueryExpander, QuoteVerifier, GroundedAnswer + AnswerAssembler +
+                             InlineCitationParser, AnswerEngine (expand → search → select → stream grounded answer)
+App/Providers/               KeychainStore, URLSessionHTTPClient, ProviderSettings (connected providers, model lists/choices),
+                             SettingsView (Get key → Paste → validated by listing models), ProviderTestView (plain streaming test)
+App/RootView.swift           TabView: Ask | Library
+App/Ask/                     ConversationModel (turns, runs AnswerEngine, plain-text history of last 3 turns on the same library),
+                             AskView (chat + input bar + provider menu), TurnView (highlighted cited claims, tappable [n] markers
+                             via zirbam-cite:// links, sources list, status, passages read), CitationSheet (quote, whole passage,
+                             PDFKitView opening the cited page with the quote highlighted)
+App/Library/                 LibraryService (actor: DB + Application Support/Zirbam/Sources/<uuid>.pdf), LibraryModel (UI state, background imports),
+                             PDFTextExtractor (PDFKit), LibraryView, SourceDetailView (extracted passages), SearchTestView (manual keyword search)
 App/                         SwiftUI app (iOS-only code: PDFKit, Vision, Keychain, UI)
 ```
 
@@ -49,6 +65,39 @@ App/                         SwiftUI app (iOS-only code: PDFKit, Vision, Keychai
 - Different spellings ("Shivaratri" vs "Sivaratri", "Herath" vs "Hara-ratri") do NOT match each other; the LLM query-expansion step (step 4) supplies the variants as `terms`.
 - `FTSQuery.build` keeps only letters/digits/marks from each term and quotes it as a phrase, so terms can't inject FTS syntax. Single words of 4+ characters get a prefix `*`.
 - Schema changes: bump `Schema.currentVersion` and add a `vN` step once a build with real user data exists (v1 was edited in place before any release).
+
+## Answer pipeline details
+
+- `AnswerEngine.run` yields `.expanding` → `.searching(terms)` → `.answering(passages)` → `.answer(GroundedAnswer)` (repeatedly while streaming) → `.finished(outcome)`. The app passes a `search` closure that goes through `LibraryService` (the DB actor).
+- Expansion uses the helper model and never blocks the answer: on any error except bad key / billing it falls back to the question's keywords (`QueryExpander.keywords`, stopword-filtered). Model terms + keywords are merged, max 20.
+- No search hits → `.finished(noPassagesFound: true)` and the answer model is NOT called.
+- Budget: ≤16 passages and ≤40k characters, best BM25 first.
+- Claude: one plain-text document per passage (`title` "Source, p. N", `context` "Section: …", citations enabled on all), Opus 5.5 at effort `medium`. Cited claims arrive as separate text blocks; `citations_delta.document_index` = index into the hits. On API 2026-10-21, never send a text block WITH `citations` back in a user message (400): history is sent as plain text.
+- OpenAI: passages inlined as `[P1] Title (Section)` in `<passages>`; answers cite as `[[P3: "exact words"]]` (`InlineCitationParser`; an unfinished marker at the end of a streaming answer is hidden).
+- Every quote (Claude's `cited_text` too) is checked with `QuoteVerifier` (case, spacing, quote/dash styles, NFC ignored; "…" parts must appear in order). UI shows unverified quotes and `AnswerSegment.isUnsupported` (≥80 chars, no citation) differently.
+
+## Chat screen details
+
+- Citation numbers are per cited passage, in order of first citation (`Turn.citationNumbers`). Markers are AttributedString links `zirbam-cite://<passageID>`, handled by an `OpenURLAction` on the answer Text.
+- Highlight colours: yellow = cited and verified, orange = only unverified quotes (marker shows "?"), grey text = `isUnsupported`.
+- In AttributedString, set SwiftUI attributes with explicit types (`Color.secondary`, `Font.caption`): bare `.secondary`/`.caption` are ambiguous with UIKit's attribute scope.
+- PDF highlight: regex of the quote's words joined by `[\s\-\u00AD]+` searched in `PDFPage.string` of the cited pages; tries 14/8/5/3-word prefixes; falls back to just opening the page with a note.
+- Conversations are not persisted; "New chat" clears.
+
+## Provider details
+
+- Anthropic: `anthropic-version: 2026-10-21` (no temperature/top_p/top_k: 400s on that version). Opus 5.5 / Sonnet 5.5 / Opus 5 / Fable 5.1–5.2 requests send `fallbacks: "default"` + beta `server-side-fallback-2026-07-01` (a safety decline retries on a fallback model in the same call). `stop_reason: "refusal"` → `StopReason.refusal`; show it, don't treat it as an error.
+- OpenAI: Responses API (`/v1/responses`, `store: false`); `reasoning.effort` only for o-series and gpt-5 models. Written from knowledge, not checked against current docs: if streaming breaks, check event names (`response.output_text.delta`, `response.completed`, `response.incomplete`, `response.failed`, `error`).
+- URLSession `bytes.lines` drops blank lines, so `SSEParser` emits an event at every `data:` line (both providers send one data line per event).
+- Key validation = listing models with the key. Keys: Keychain, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, service `com.pradyot.zirbam.apikeys`, account = provider raw value. Paste uses SwiftUI `PasteButton` (no iOS paste-permission prompt).
+- Defaults: answers `claude-opus-5-5`, helper `claude-haiku-5-5`; for OpenAI the newest undated full-size model and the newest undated "mini" (`ModelChoice`).
+
+## Import details
+
+- Imports run in a detached task; progress is 90% extraction, 10% storing. A source stays `importing` until done; on launch `LibraryModel.load()` restarts interrupted imports from the stored file.
+- PDFs with no text on any page fail with `ImportError.noTextLayer` (OCR is step 7). Partially scanned PDFs import, with a `note` listing pages without text.
+- PageCleaner removes any top/bottom line (digits ignored) repeated on ≥25% of pages (min 3): test fixtures must vary page text, or real body lines are removed as "headers".
+- Share sheet: `CFBundleDocumentTypes` (com.adobe.pdf, Alternate) in project.yml; files arrive in Documents/Inbox via `onOpenURL` and are deleted after copying.
 
 ## Rules for working in this repo
 

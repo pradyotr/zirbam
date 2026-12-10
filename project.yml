@@ -38,6 +38,13 @@ targets:
         # Lets the Files app see the app's Documents folder (handy for checking imported books).
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: false
+        # Puts Zirbam in the Share sheet / "Open in" for PDFs. iOS copies the file to Documents/Inbox
+        # and calls onOpenURL (ZirbamApp.swift).
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PDF document
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.adobe.pdf
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
     settings:

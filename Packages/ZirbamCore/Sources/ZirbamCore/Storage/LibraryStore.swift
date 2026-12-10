@@ -57,25 +57,49 @@ public final class LibraryStore {
             ])
         return Source(id: db.lastInsertRowID, libraryID: libraryID, title: draft.title, author: draft.author,
                       edition: draft.edition, fileName: draft.fileName, pageCount: draft.pageCount,
-                      status: .importing, addedAt: now)
+                      status: .importing, note: nil, addedAt: now)
     }
 
     public func sources(in libraryID: Int64) throws -> [Source] {
         try db.query("""
-            SELECT id, library_id, title, author, edition, file_name, page_count, status, added_at
+            SELECT id, library_id, title, author, edition, file_name, page_count, status, note, added_at
             FROM sources WHERE library_id = ? ORDER BY added_at, id
             """, [.int(libraryID)], map: Self.source)
     }
 
     public func source(id: Int64) throws -> Source? {
         try db.query("""
-            SELECT id, library_id, title, author, edition, file_name, page_count, status, added_at
+            SELECT id, library_id, title, author, edition, file_name, page_count, status, note, added_at
             FROM sources WHERE id = ?
             """, [.int(id)], map: Self.source).first
     }
 
-    public func setStatus(_ status: SourceStatus, forSource id: Int64) throws {
-        try db.run("UPDATE sources SET status = ? WHERE id = ?", [.text(status.rawValue), .int(id)])
+    /// Sources whose import never finished (e.g. the app was closed mid-import), across all libraries.
+    public func interruptedSources() throws -> [Source] {
+        try db.query("""
+            SELECT id, library_id, title, author, edition, file_name, page_count, status, note, added_at
+            FROM sources WHERE status = 'importing' ORDER BY added_at, id
+            """, map: Self.source)
+    }
+
+    public func setStatus(_ status: SourceStatus, forSource id: Int64, note: String? = nil) throws {
+        try db.run("UPDATE sources SET status = ?, note = ? WHERE id = ?",
+                   [.text(status.rawValue), optional(note), .int(id)])
+    }
+
+    /// Marks an import as finished: the source becomes searchable.
+    public func finishImport(sourceID: Int64, pageCount: Int, note: String?) throws {
+        try db.run("UPDATE sources SET status = 'ready', page_count = ?, note = ? WHERE id = ?",
+                   [.int(Int64(pageCount)), optional(note), .int(sourceID)])
+    }
+
+    public func updateDetails(ofSource id: Int64, title: String, author: String?, edition: String?) throws {
+        func clean(_ value: String?) -> SQLValue {
+            guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return .null }
+            return .text(trimmed)
+        }
+        try db.run("UPDATE sources SET title = ?, author = ?, edition = ? WHERE id = ?",
+                   [.text(title.trimmingCharacters(in: .whitespacesAndNewlines)), clean(author), clean(edition), .int(id)])
     }
 
     /// Deletes the source and its passages (and their search index entries).
@@ -84,6 +108,11 @@ public final class LibraryStore {
     }
 
     // MARK: Passages
+
+    /// Removes all passages of a source (used before re-importing it).
+    public func deletePassages(of sourceID: Int64) throws {
+        try db.run("DELETE FROM passages WHERE source_id = ?", [.int(sourceID)])
+    }
 
     /// Appends passages to a source, numbering them after any it already has. One transaction.
     public func addPassages(_ drafts: [PassageDraft], to sourceID: Int64) throws {
@@ -150,8 +179,8 @@ public final class LibraryStore {
     private static func source(_ row: SQLiteStatement) -> Source {
         Source(id: row.int(0), libraryID: row.int(1), title: row.text(2), author: row.optionalText(3),
                edition: row.optionalText(4), fileName: row.optionalText(5), pageCount: Int(row.int(6)),
-               status: SourceStatus(rawValue: row.text(7)) ?? .failed,
-               addedAt: Date(timeIntervalSince1970: row.double(8)))
+               status: SourceStatus(rawValue: row.text(7)) ?? .failed, note: row.optionalText(8),
+               addedAt: Date(timeIntervalSince1970: row.double(9)))
     }
 
     private static func passage(_ row: SQLiteStatement) -> Passage {

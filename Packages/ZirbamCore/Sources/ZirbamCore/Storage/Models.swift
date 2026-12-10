@@ -1,13 +1,13 @@
 import Foundation
 
 /// A named collection of sources the user has "taught" Zirbam. Questions are asked against one library.
-public struct Library: Identifiable, Equatable, Hashable {
+public struct Library: Identifiable, Equatable, Hashable, Sendable {
     public let id: Int64
     public var name: String
     public let createdAt: Date
 }
 
-public enum SourceStatus: String, Equatable {
+public enum SourceStatus: String, Equatable, Sendable {
     /// Text is still being extracted or indexed; not searchable yet.
     case importing
     /// Fully indexed and searchable.
@@ -17,7 +17,7 @@ public enum SourceStatus: String, Equatable {
 }
 
 /// One book, paper or article in a library.
-public struct Source: Identifiable, Equatable, Hashable {
+public struct Source: Identifiable, Equatable, Hashable, Sendable {
     public let id: Int64
     public let libraryID: Int64
     public var title: String
@@ -27,11 +27,13 @@ public struct Source: Identifiable, Equatable, Hashable {
     public var fileName: String?
     public var pageCount: Int
     public var status: SourceStatus
+    /// A message for the user: why the import failed, or what was skipped (e.g. pages without text).
+    public var note: String?
     public let addedAt: Date
 }
 
 /// What the app knows about a source before it is stored.
-public struct SourceDraft: Equatable {
+public struct SourceDraft: Equatable, Sendable {
     public var title: String
     public var author: String?
     public var edition: String?
@@ -48,7 +50,7 @@ public struct SourceDraft: Equatable {
 }
 
 /// The text of one page of a source, as extracted (step 2 fills these from PDFs).
-public struct PageText: Equatable {
+public struct PageText: Equatable, Sendable {
     /// 1-based page number in the file. This is what citations link to.
     public var number: Int
     public var text: String
@@ -63,7 +65,7 @@ public struct PageText: Equatable {
 }
 
 /// A passage ready to be stored: the unit that is searched, sent to the LLM and quoted.
-public struct PassageDraft: Equatable {
+public struct PassageDraft: Equatable, Sendable {
     public var pageStart: Int
     public var pageEnd: Int
     public var chapter: String?
@@ -80,7 +82,7 @@ public struct PassageDraft: Equatable {
 }
 
 /// A stored passage. `text` is the exact stored text that quotes are verified against.
-public struct Passage: Identifiable, Equatable, Hashable {
+public struct Passage: Identifiable, Equatable, Hashable, Sendable {
     public let id: Int64
     public let sourceID: Int64
     /// Position within the source, starting at 0.
@@ -98,7 +100,7 @@ public struct Passage: Identifiable, Equatable, Hashable {
 }
 
 /// One search result.
-public struct SearchHit: Equatable {
+public struct SearchHit: Equatable, Sendable {
     public let passage: Passage
     public let sourceTitle: String
     /// Higher is more relevant (negated BM25).

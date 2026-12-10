@@ -30,6 +30,7 @@ enum Schema {
                 file_name TEXT,
                 page_count INTEGER NOT NULL DEFAULT 0,
                 status TEXT NOT NULL,
+                note TEXT,
                 added_at REAL NOT NULL
             );
             CREATE INDEX sources_library ON sources(library_id);
